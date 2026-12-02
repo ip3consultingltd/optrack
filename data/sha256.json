@@ -1,0 +1,8 @@
+{
+  "data/inputs/Bangladesh_Opportunity_Scan_Dashboard_2026-11-15.xlsx": "1d425203cf700dbf662717a4e329440b1c037bd2f3a554840b4eb0d74709d20d",
+  "data/inputs/Bangladesh_Source_Registry_v1_2026-11-22.xlsx": "7634a80dfdcbf5a5bf85cd9fc0f187c0a9b944c91f973228dc3766c7fcdd3d37",
+  "data/reference/IP3_Bangladesh_Source_Registry_v1.xlsx": "fbd7a86744a97d35db005c4248e3ffb3a41233efecd4df6d0cd597794704a2a5",
+  "src/snapshot.json": "fa1f6f33c250b0671040b26d81be0d2f4951dd6d7d4bd3b88820a9823a0aae74",
+  "data/workspace.seed.json": "3e2d992bcffba543e767bd1e68d35583131d5930b13b0fa1738a047d5c40400f",
+  "data/inputs/source-inventory.json": "ba9d44357bdd83d0928c9f79ebac991a7ce26cb71c0f170ce124f696a99e33ae"
+}

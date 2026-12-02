@@ -1,0 +1,94 @@
+import assert from "node:assert/strict";
+import path from "node:path";
+import fs from "node:fs/promises";
+import {chromium} from "playwright";
+
+const root=path.resolve(import.meta.dirname,"..");
+const base=process.env.IP3_BASE || "http://127.0.0.1:5188/";
+const qa=path.join(root,"verification",".generated");
+const inputs=path.join(root,"data","inputs");
+await fs.mkdir(qa,{recursive:true});
+const browser=await chromium.launch({channel:"chrome",headless:true});
+const errors=[];
+const requests=[];
+try {
+  const context=await browser.newContext({viewport:{width:1440,height:950}});
+  const page=await context.newPage();
+  page.on("pageerror",(e)=>errors.push(e.message));
+  page.on("request",(r)=>requests.push(r.url()));
+  await page.clock.install({time:new Date("2026-11-22T07:15:00Z")});
+  await page.goto(base);
+  await page.getByRole("heading",{name:"Pursuit queue",exact:true}).waitFor();
+  assert.match(await page.getByRole("region",{name:"Selected opportunity"}).innerText(),/Senior Project Management Specialist/);
+  await page.screenshot({path:path.join(qa,"dashboard-desktop.png"),fullPage:true});
+  await page.getByRole("button",{name:"Edit follow-up"}).click();
+  await page.getByLabel("Owner",{exact:true}).fill("BD Desk QA");
+  await page.getByLabel("Notes",{exact:true}).fill("Check DPP criteria with the full ToR.");
+  await page.getByRole("button",{name:"Save follow-up"}).click();
+  await page.reload();
+  await page.getByRole("button",{name:"My follow-ups",exact:true}).click();
+  assert.match(await page.getByRole("region",{name:"Selected opportunity"}).innerText(),/BD Desk QA/);
+  const downloadPromise=page.waitForEvent("download");
+  await page.getByRole("button",{name:"Export CSV"}).click();
+  const downloaded=await downloadPromise;
+  assert.match(await fs.readFile(await downloaded.path(),"utf8"),/Check DPP criteria/);
+
+  await page.getByRole("button",{name:"Source watchlist",exact:true}).click();
+  await page.getByText("75 of 75 channels").waitFor();
+  await page.screenshot({path:path.join(qa,"sources-desktop.png"),fullPage:true});
+  await page.getByRole("button",{name:"Record scan"}).click();
+  await page.getByRole("table").getByText("Reviewed locally",{exact:true}).waitFor();
+  await page.getByRole("button",{name:"Open playbook"}).first().click();
+  assert.match(await page.getByRole("link",{name:"Run web search"}).getAttribute("href"),/google\.com\/search\?q=/);
+  await page.keyboard.press("Escape");
+  await page.getByLabel("Import Excel workbook").setInputFiles(path.join(inputs,"Bangladesh_Opportunity_Scan_Dashboard_2026-11-15.xlsx"));
+  await page.getByRole("status").getByText(/Imported 40 opportunities and 0 sources/).waitFor({timeout:20000});
+  await page.getByLabel("Search opportunities").fill("OPP-2026-014");
+  assert.match(await page.getByRole("region",{name:"Selected opportunity"}).innerText(),/Recorded deadline elapsed/);
+  await page.getByLabel("Import Excel workbook").setInputFiles(path.join(root,"data","reference","IP3_Bangladesh_Source_Registry_v1.xlsx"));
+  await page.getByRole("status").getByText(/Imported 0 opportunities and 75 sources/).waitFor({timeout:20000});
+  await page.getByText("75 of 75 channels").waitFor();
+  await page.getByRole("button",{name:"Add lead",exact:true}).click();
+  await page.getByLabel("Opportunity title").fill("QA policy advisory forecast");
+  await page.getByLabel("Issuer",{exact:true}).fill("QA issuer");
+  await page.getByLabel("Applicant track").selectOption("Pipeline");
+  await page.getByLabel("Official HTTPS source").fill("https://www.bppa.gov.bd/");
+  await page.getByRole("dialog").getByRole("button",{name:"Add lead",exact:true}).click();
+  await page.getByRole("heading",{name:"QA policy advisory forecast"}).waitFor();
+  assert.match(await page.getByRole("region",{name:"Selected opportunity"}).innerText(),/Watch pipeline/);
+  await page.getByRole("button",{name:"Fit profiles",exact:true}).click();
+  await page.getByText("Fit is not eligibility").waitFor();
+
+  await page.getByRole("button",{name:"Workspace backup"}).click();
+  const jsonPromise=page.waitForEvent("download");
+  await page.getByRole("button",{name:"Export workspace JSON"}).click();
+  const jsonDownload=await jsonPromise;
+  const jsonPath=await jsonDownload.path();
+  const backup=JSON.parse(await fs.readFile(jsonPath,"utf8"));
+  assert.equal(backup.version,1);
+  assert.equal(backup.data.tasks["OPP-2026-002"].owner,"BD Desk QA");
+  assert.equal(backup.data.reviews["SRC-001"].date,"2026-11-22");
+  const restorePage=await (await browser.newContext()).newPage();
+  await restorePage.goto(base);
+  await restorePage.getByRole("button",{name:"Workspace backup"}).click();
+  await restorePage.getByLabel("Restore from JSON").setInputFiles({name:"workspace.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(backup))});
+  await restorePage.getByRole("button",{name:"Replace workspace"}).click();
+  await restorePage.getByRole("button",{name:"My follow-ups",exact:true}).click();
+  assert.match(await restorePage.getByRole("region",{name:"Selected opportunity"}).innerText(),/BD Desk QA/);
+
+  await page.evaluate(()=>localStorage.clear());
+  await page.setViewportSize({width:390,height:844});
+  await page.reload();
+  await page.getByRole("heading",{name:"Pursuit queue",exact:true}).waitFor();
+  await page.screenshot({path:path.join(qa,"dashboard-mobile.png"),fullPage:true});
+  await page.getByRole("button",{name:/Senior Monitoring and Evaluation Specialist/}).click();
+  await page.getByRole("region",{name:"Selected opportunity"}).getByRole("heading",{name:/Senior Monitoring and Evaluation Specialist/}).waitFor();
+  for(const width of [320,390,768,1024,1440]) {
+    await page.setViewportSize({width,height:850});
+    const dimensions=await page.evaluate(()=>[document.documentElement.scrollWidth,window.innerWidth]);
+    assert.ok(dimensions[0]<=dimensions[1],`Page overflows at ${width}: ${dimensions[0]}`);
+  }
+  assert.deepEqual(errors,[]);
+  assert.ok(requests.every((r)=>new URL(r).hostname==="127.0.0.1"),"Data must stay local");
+  console.log("Browser verification passed: import, follow-ups, persistence, CSV, source review, intake, JSON backup/restore and responsive layouts.");
+} finally {await browser.close();}

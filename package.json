@@ -1,0 +1,30 @@
+{
+  "name": "ip3-opportunity-intelligence",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node serve.mjs",
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "test": "node --test src/model.test.js src/workspace.test.js scripts/migration-preview.test.mjs",
+    "test:browser": "node verification/test-intelligence-browser.mjs",
+    "data:verify": "node scripts/data.mjs verify",
+    "data:refresh": "node scripts/data.mjs refresh",
+    "db:import:preview": "node scripts/migration-preview.mjs"
+  },
+  "dependencies": {
+    "lucide-react": "^0.468.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "read-excel-file": "^9.3.20"
+  },
+  "devDependencies": {
+    "playwright": "^1.65.1",
+    "vite": "^7.0.0"
+  }
+}

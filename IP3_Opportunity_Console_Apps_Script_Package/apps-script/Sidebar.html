@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <style>
+      :root {
+        --border: #dadce0;
+        --muted: #5f6368;
+        --ink: #202124;
+        --fill: #f8fafd;
+        --accent: #1a73e8;
+      }
+      body {
+        font-family: Arial, sans-serif;
+        color: var(--ink);
+        margin: 0;
+        padding: 14px;
+        background: #fff;
+      }
+      h1 {
+        font-size: 18px;
+        margin: 0 0 4px;
+      }
+      h2 {
+        font-size: 14px;
+        margin: 18px 0 8px;
+      }
+      p {
+        font-size: 12px;
+        line-height: 1.45;
+        color: var(--muted);
+        margin: 4px 0 12px;
+      }
+      label {
+        display: block;
+        font-size: 12px;
+        font-weight: 700;
+        margin: 10px 0 4px;
+      }
+      input, select, textarea {
+        box-sizing: border-box;
+        width: 100%;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        padding: 8px;
+        font: 13px Arial, sans-serif;
+      }
+      textarea {
+        min-height: 76px;
+        resize: vertical;
+      }
+      button {
+        border: 1px solid var(--accent);
+        border-radius: 6px;
+        background: var(--accent);
+        color: #fff;
+        padding: 8px 10px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      button.secondary {
+        background: #fff;
+        color: var(--accent);
+      }
+      button:disabled {
+        opacity: 0.6;
+        cursor: wait;
+      }
+      .row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+      .panel {
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 10px;
+        margin: 12px 0;
+        background: #fff;
+      }
+      .soft {
+        background: var(--fill);
+      }
+      .stack {
+        display: grid;
+        gap: 8px;
+      }
+      .actions {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+      .status {
+        margin-top: 10px;
+        padding: 8px;
+        border-radius: 6px;
+        background: #f1f3f4;
+        color: #202124;
+        font-size: 12px;
+        white-space: pre-wrap;
+      }
+      .hidden {
+        display: none;
+      }
+      .small {
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .messageBox {
+        height: 220px;
+        font-family: Consolas, monospace;
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Opportunity Console</h1>
+    <p>Manage opportunity rows, folders, checklists, reminders, readiness, and daily follow-up from one place.</p>
+
+    <div class="panel soft" id="activePanel">
+      <strong>Selected opportunity</strong>
+      <div id="activeText" class="small">Loading...</div>
+    </div>
+
+    <div class="panel">
+      <h2>Add New Opportunity</h2>
+      <div class="stack">
+        <label>Opportunity Title</label>
+        <input id="title" placeholder="Exact title from donor/source">
+
+        <div class="row">
+          <div>
+            <label>Document Type</label>
+            <select id="documentType"></select>
+          </div>
+          <div>
+            <label>Sector</label>
+            <select id="sector"></select>
+          </div>
+        </div>
+
+        <label>Donor / Publisher</label>
+        <input id="donor" placeholder="Issuing organization">
+
+        <label>Country / Location</label>
+        <input id="country" placeholder="Bangladesh, regional, international...">
+
+        <div class="row">
+          <div>
+            <label>Source Time Zone</label>
+            <select id="sourceTimeZone"></select>
+          </div>
+          <div>
+            <label>Submission Mode</label>
+            <select id="submissionMode"></select>
+          </div>
+        </div>
+
+        <label>Source Deadline</label>
+        <input id="sourceDeadline" placeholder="As written in source">
+
+        <label>Bangladesh Deadline</label>
+        <input id="bdDeadline" placeholder="Converted BST date/time">
+
+        <label>Source File / Drive Link</label>
+        <input id="sourceFileLink" placeholder="Paste Drive URL when available">
+
+        <div class="row">
+          <div>
+            <label>Internal Lead</label>
+            <input id="internalLead" placeholder="Responsible person">
+          </div>
+          <div>
+            <label>Risk Level</label>
+            <select id="risk"></select>
+          </div>
+        </div>
+
+        <label>Initial Go/No-Go</label>
+        <select id="goNoGo"></select>
+
+        <label>Notes</label>
+        <textarea id="notes" placeholder="Only source-backed notes or Pending Input/Gaps"></textarea>
+
+        <button onclick="createOpportunity()">Create Opportunity + Folder + Checklist</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Opportunity Actions</h2>
+      <label>Opportunity ID</label>
+      <select id="opportunityId"></select>
+
+      <div class="actions" style="margin-top:10px;">
+        <button class="secondary" onclick="runAction('sidebarCreateFolder')">Create Folder</button>
+        <button class="secondary" onclick="runAction('sidebarCreateChecklist')">Create Checklist</button>
+        <button class="secondary" onclick="runAction('sidebarCreateCalendar')">Calendar Reminders</button>
+        <button class="secondary" onclick="runReadiness()">Readiness Check</button>
+        <button class="secondary" onclick="exportSummary()">Export Summary</button>
+        <button class="secondary" onclick="setupForms()">Setup Forms</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Update Status</h2>
+      <label>New Status</label>
+      <select id="status"></select>
+      <label>Status Note</label>
+      <textarea id="statusNote" placeholder="Optional note for the tracker"></textarea>
+      <button onclick="updateStatus()">Update Status</button>
+    </div>
+
+    <div class="panel">
+      <h2>Daily Follow-up</h2>
+      <p>Generate a copy-ready message from the tracker, key dates, Go/No-Go status, and gaps.</p>
+      <button onclick="dailyMessage()">Generate Message</button>
+      <textarea id="message" class="messageBox" placeholder="Generated message appears here"></textarea>
+    </div>
+
+    <div id="statusBox" class="status hidden"></div>
+
+    <script>
+      const initialMode = "<?= mode ?>";
+      let state = null;
+
+      function setBusy(isBusy) {
+        document.querySelectorAll("button").forEach(btn => btn.disabled = isBusy);
+      }
+
+      function showStatus(text, isError) {
+        const box = document.getElementById("statusBox");
+        box.classList.remove("hidden");
+        box.style.background = isError ? "#fce8e6" : "#e6f4ea";
+        box.textContent = text;
+      }
+
+      function fillSelect(id, values, selected) {
+        const el = document.getElementById(id);
+        el.innerHTML = "";
+        values.forEach(value => {
+          const option = document.createElement("option");
+          option.value = value;
+          option.textContent = value;
+          if (value === selected) option.selected = true;
+          el.appendChild(option);
+        });
+      }
+
+      function loadState() {
+        setBusy(true);
+        google.script.run
+          .withSuccessHandler(s => {
+            state = s;
+            fillSelect("documentType", s.dropdowns.documentTypes, "EoI");
+            fillSelect("sector", s.dropdowns.sectors, "Other");
+            fillSelect("sourceTimeZone", s.dropdowns.timeZones, "BST");
+            fillSelect("submissionMode", s.dropdowns.submissionModes, "Not Mentioned");
+            fillSelect("risk", s.dropdowns.risks, "Medium");
+            fillSelect("goNoGo", s.dropdowns.goNoGo, "Pending");
+            fillSelect("status", s.dropdowns.statuses, "Under Review");
+            const ids = s.opportunities.map(o => `${o.id} | ${o.title || "Untitled"}`);
+            const idValues = s.opportunities.map(o => o.id);
+            const select = document.getElementById("opportunityId");
+            select.innerHTML = "";
+            s.opportunities.forEach(o => {
+              const option = document.createElement("option");
+              option.value = o.id;
+              option.textContent = `${o.id} | ${o.title || "Untitled"} | ${o.status || ""}`;
+              if (s.active && o.id === s.active.id) option.selected = true;
+              select.appendChild(option);
+            });
+            document.getElementById("activeText").textContent = s.active
+              ? `${s.active.id} | ${s.active.title || "Untitled"} | ${s.active.status || ""} | row ${s.active.row}`
+              : "No tracker row selected. Use the Opportunity ID dropdown below.";
+            setBusy(false);
+          })
+          .withFailureHandler(err => {
+            setBusy(false);
+            showStatus(err.message || String(err), true);
+          })
+          .getConsoleState(initialMode);
+      }
+
+      function selectedOpportunityId() {
+        return document.getElementById("opportunityId").value;
+      }
+
+      function createOpportunity() {
+        const payload = {
+          title: document.getElementById("title").value,
+          documentType: document.getElementById("documentType").value,
+          sector: document.getElementById("sector").value,
+          donor: document.getElementById("donor").value,
+          country: document.getElementById("country").value,
+          sourceTimeZone: document.getElementById("sourceTimeZone").value,
+          submissionMode: document.getElementById("submissionMode").value,
+          sourceDeadline: document.getElementById("sourceDeadline").value,
+          bdDeadline: document.getElementById("bdDeadline").value,
+          sourceFileLink: document.getElementById("sourceFileLink").value,
+          internalLead: document.getElementById("internalLead").value,
+          goNoGo: document.getElementById("goNoGo").value,
+          risk: document.getElementById("risk").value,
+          notes: document.getElementById("notes").value
+        };
+        setBusy(true);
+        google.script.run
+          .withSuccessHandler(result => {
+            setBusy(false);
+            showStatus(`Created ${result.id}. Folder: ${result.folderUrl || "not created"}`, false);
+            loadState();
+          })
+          .withFailureHandler(err => {
+            setBusy(false);
+            showStatus(err.message || String(err), true);
+          })
+          .sidebarCreateOpportunity(payload);
+      }
+
+      function runAction(functionName) {
+        const id = selectedOpportunityId();
+        setBusy(true);
+        google.script.run
+          .withSuccessHandler(result => {
+            setBusy(false);
+            showStatus(JSON.stringify(result, null, 2), false);
+            loadState();
+          })
+          .withFailureHandler(err => {
+            setBusy(false);
+            showStatus(err.message || String(err), true);
+          })[functionName](id);
+      }
+
+      function updateStatus() {
+        const payload = {
+          opportunityId: selectedOpportunityId(),
+          status: document.getElementById("status").value,
+          notes: document.getElementById("statusNote").value
+        };
+        setBusy(true);
+        google.script.run
+          .withSuccessHandler(result => {
+            setBusy(false);
+            showStatus(`${result.id} updated to ${result.status}.`, false);
+            loadState();
+          })
+          .withFailureHandler(err => {
+            setBusy(false);
+            showStatus(err.message || String(err), true);
+          })
+          .sidebarUpdateStatus(payload);
+      }
+
+      function dailyMessage() {
+        setBusy(true);
+        google.script.run
+          .withSuccessHandler(message => {
+            setBusy(false);
+            document.getElementById("message").value = message;
+            showStatus("Daily message generated and logged.", false);
+          })
+          .withFailureHandler(err => {
+            setBusy(false);
+            showStatus(err.message || String(err), true);
+          })
+          .sidebarDailyMessage();
+      }
+
+      function runReadiness() {
+        setBusy(true);
+        google.script.run
+          .withSuccessHandler(result => {
+            setBusy(false);
+            showStatus(`${result.opportunityId}: ${result.overallStatus}\nPassed: ${result.passed}, Gaps: ${result.gaps}, Warnings: ${result.warnings}`, result.gaps > 0);
+          })
+          .withFailureHandler(err => {
+            setBusy(false);
+            showStatus(err.message || String(err), true);
+          })
+          .sidebarReadiness(selectedOpportunityId());
+      }
+
+      function exportSummary() {
+        setBusy(true);
+        google.script.run
+          .withSuccessHandler(result => {
+            setBusy(false);
+            showStatus(`Summary created: ${result.url}`, false);
+          })
+          .withFailureHandler(err => {
+            setBusy(false);
+            showStatus(err.message || String(err), true);
+          })
+          .sidebarExportSummary(selectedOpportunityId());
+      }
+
+      function setupForms() {
+        setBusy(true);
+        google.script.run
+          .withSuccessHandler(forms => {
+            setBusy(false);
+            showStatus(forms.map(f => `${f.name}\n${f.editUrl}`).join("\n\n"), false);
+          })
+          .withFailureHandler(err => {
+            setBusy(false);
+            showStatus(err.message || String(err), true);
+          })
+          .sidebarSetupForms();
+      }
+
+      loadState();
+    </script>
+  </body>
+</html>

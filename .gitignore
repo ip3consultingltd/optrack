@@ -1,0 +1,7 @@
+node_modules/
+dist/
+data/ip3-workspace-*.json
+data/workspace.current.json
+verification/.generated/
+legacy/rebuilt/
+IP3_Opportunity_Tracker_Developer_Handoff.zip
