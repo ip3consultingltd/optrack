@@ -1,3 +1,4 @@
+import "dotenv/config";
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -31,14 +32,16 @@ const list = (name, records, idOf) => {
 };
 const opportunities = list("opportunities", data.opportunities, (record) => record.id);
 const sources = list("sources", data.sources, (record) => record.id);
-const tasks = Object.entries(data.tasks).flatMap(([opportunityId, values]) =>
-  Object.entries(values ?? {}).map(([key, value]) => ({ opportunityId, key, raw: value })));
-const reviews = Object.entries(data.reviews).flatMap(([opportunityId, values]) =>
-  Object.entries(values ?? {}).map(([key, value]) => ({ opportunityId, key, raw: value })));
+const tasks = Object.entries(data.tasks).map(([opportunityId, value]) => ({ opportunityId, key: "workspace", raw: value }));
+const reviews = Object.entries(data.reviews).map(([recordId, value]) => ({ recordId, raw: value }));
 const opportunityIds = new Set(opportunities.map((record) => record.id));
+const sourceIds = new Set(sources.map((record) => record.id));
 const duplicateMap = identifyDuplicates(data.opportunities);
 const duplicateRelationships = [...duplicateMap].map(([aliasId, canonicalId]) => ({ aliasId, canonicalId }));
-const dangling = [...tasks, ...reviews].filter((record) => !opportunityIds.has(record.opportunityId));
+const dangling = [
+  ...tasks.filter((record) => !opportunityIds.has(record.opportunityId)).map((record) => ({ ...record, collection: "tasks" })),
+  ...reviews.filter((record) => !opportunityIds.has(record.recordId) && !sourceIds.has(record.recordId)).map((record) => ({ ...record, collection: "reviews" })),
+];
 if (dangling.length) throw new Error(`Found ${dangling.length} task/review records without an opportunity.`);
 const sourceHash = sha256(source);
 
@@ -98,3 +101,61 @@ console.log(`Source SHA-256: ${sourceHash}`);
 console.log(`Duplicate/alias rows preserved: ${report.duplicateRelationshipsRetained}; replay: ${report.idempotency.replay}.`);
 console.log(`Field issues: ${fieldDiffs.length}; unmatched references: ${dangling.length}.`);
 console.log(`Report: ${reportPath}`);
+
+if (process.argv.includes("--apply")) {
+  if (process.env.IP3_DB_TARGET !== "staging") throw new Error("Refusing database writes unless IP3_DB_TARGET=staging.");
+  if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required for a staging import.");
+  if (fieldDiffs.length || dangling.length) throw new Error("Resolve all reconciliation issues before applying the import.");
+  const { Pool } = await import("pg");
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: true } : undefined });
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const { rows } = await client.query(
+      "INSERT INTO migration_batches (id, source_name, source_sha256, schema_version, record_counts) VALUES (gen_random_uuid(), $1, $2, $3, $4) ON CONFLICT (source_sha256, schema_version) DO NOTHING RETURNING id",
+      [input.slice(root.length + 1), sourceHash, 1, report.counts],
+    );
+    if (!rows.length) {
+      await client.query("ROLLBACK");
+      console.log("Staging import already exists for this exact batch; no-op.");
+    } else {
+      const batchId = rows[0].id;
+      for (const { id, raw, sha256: recordHash } of opportunities) {
+        await client.query(
+          `INSERT INTO opportunities (legacy_id, import_batch_id, raw_import, imported_sha256, title, issuer, track, channel, source_url, source_tab, source_row, imported_status, imported_fit, imported_decision, imported_deadline_text)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+          [id, batchId, raw, recordHash, raw.title, raw.issuer || null, raw.track || null, raw.channel || null, raw.url || null, raw.tab || null, Number.isInteger(raw.row) ? raw.row : null, raw.status || null, raw.fit || null, raw.decision || null, raw.rawDeadline || raw.date || null],
+        );
+      }
+      for (const { aliasId, canonicalId } of duplicateRelationships) {
+        await client.query("INSERT INTO opportunity_aliases (legacy_id, canonical_legacy_id, relationship, evidence) VALUES ($1,$2,'confirmed_duplicate',$3)",
+          [aliasId, canonicalId, { detectedBy: "existing IP3 duplicate rule", sourceSha256: sourceHash }]);
+      }
+      for (const { id, raw, sha256: recordHash } of sources) {
+        await client.query(
+          "INSERT INTO sources (id, import_batch_id, raw_import, imported_sha256, name, url, access, cadence) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+          [id, batchId, raw, recordHash, raw.name, raw.url || null, raw.access || null, raw.cadence || null],
+        );
+      }
+      for (const { opportunityId, key, raw } of tasks) {
+        await client.query("INSERT INTO follow_ups (opportunity_legacy_id, imported_key, raw_import, owner, due_on, due_at, notes, decision, detail_notes, status, saved) VALUES ($1,$2,$3,$4,$5,NULL,$6,$7,$8,$9,$10)",
+          [opportunityId, key, raw, raw.owner || null, /^\d{4}-\d{2}-\d{2}$/.test(raw.dueOn ?? "") ? raw.dueOn : null, raw.next || raw.nextAction || null, raw.decision || null, raw.note || raw.notes || null, raw.status || null, raw.saved !== false]);
+      }
+      for (const { recordId, raw } of reviews) {
+        if (sourceIds.has(recordId)) {
+          await client.query("INSERT INTO source_reviews (source_id, reviewed_on, raw_import) VALUES ($1,$2,$3)", [recordId, raw.date, raw]);
+        } else {
+          await client.query("INSERT INTO review_records (opportunity_legacy_id, imported_key, raw_import, review_state) VALUES ($1,'workspace',$2,$3)", [recordId, raw, raw.state || null]);
+        }
+      }
+      await client.query("COMMIT");
+      console.log("Staging import committed transactionally.");
+    }
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+    await pool.end();
+  }
+}

@@ -1,12 +1,20 @@
 # IP3 Opportunity Intelligence
 
-A standalone React prototype for IP3 Consulting's Bangladesh opportunity desk. It does not edit or sync to the linked Google Sheet, schedule scans, send email or run the supplied Apps Script. Imported workbooks are read inside the browser.
+A local-first React dashboard and an opt-in PostgreSQL/OIDC team-tracker foundation for IP3 Consulting's Bangladesh opportunity desk. The local prototype does not edit or sync to the linked Google Sheet, schedule scans, send email or run the supplied Apps Script. Imported workbooks are read-only inputs.
 
 ## Open locally
 
 From this folder, run `node serve.mjs` with Node.js 22 or newer, then open [http://127.0.0.1:5188/](http://127.0.0.1:5188/). The prebuilt `dist/` runs without a package installation. Stop with Ctrl+C. For development and the data layout, see [Developer handoff](HANDOFF.md).
 
-The server binds only to this computer. The layout is mobile-responsive, but this loopback address does not make it accessible from another device. Local edits are scoped to this browser profile and address/port. Use **Workspace backup** in the top bar to export or restore the complete JSON dataset, including saved follow-ups and source scans. A CSV is a report, not a complete workspace restore.
+The prototype server binds only to this computer. The layout is mobile-responsive, but this loopback address does not make it accessible from another device. Local edits are scoped to this browser profile and address/port. Use **Workspace backup** in the top bar to export or restore the complete JSON dataset, including saved follow-ups and source scans. A CSV is a report, not a complete workspace restore.
+
+## Team staging foundation
+
+The project includes an additive PostgreSQL schema, a hash-idempotent importer, OIDC-protected API, role checks, audited/versioned follow-up writes, and manual source-review recording. Start here: [Team tracker implementation plan](TEAM_TRACKER_IMPLEMENTATION_PLAN.md) and [Developer handoff](HANDOFF.md).
+
+For localhost staging only, copy `.env.example` to `.env`, replace its password with a unique random value, and set `DATABASE_URL` to the same password and port `55432`. Then run `docker compose up -d db`, `npm.cmd run db:migrate:staging`, `npm.cmd run db:import:staging`, and `npm.cmd run db:verify:staging`. Set real OIDC settings and `VITE_TEAM_MODE=true` only after IP3 registers the application and API audience. Team mode supports shared lead intake, follow-ups, and manual source checks; deadline review/approval, automated source scanners, and production hosting remain to be implemented. Do not expose the staging database publicly or use production credentials in these commands.
+
+Useful checks: `npm.cmd test`, `npm.cmd run db:test:staging`, `npm.cmd run data:verify`, `npm.cmd run build`, and `npm.cmd run test:browser` (with `node serve.mjs` running).
 
 ## Daily workflow
 

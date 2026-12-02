@@ -8,17 +8,26 @@
   },
   "scripts": {
     "start": "node serve.mjs",
+    "start:api": "node api/server.mjs",
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1",
-    "test": "node --test src/model.test.js src/workspace.test.js scripts/migration-preview.test.mjs",
+    "test": "node --test src/model.test.js src/workspace.test.js scripts/migration-preview.test.mjs api/validation.test.js",
     "test:browser": "node verification/test-intelligence-browser.mjs",
     "data:verify": "node scripts/data.mjs verify",
     "data:refresh": "node scripts/data.mjs refresh",
-    "db:import:preview": "node scripts/migration-preview.mjs"
+    "db:import:preview": "node scripts/migration-preview.mjs",
+    "db:migrate:staging": "node scripts/db-migrate.mjs",
+    "db:import:staging": "node scripts/migration-preview.mjs --apply",
+    "db:verify:staging": "node scripts/db-verify.mjs",
+    "db:test:staging": "node --test api/integration.test.mjs"
   },
   "dependencies": {
+    "dotenv": "^18.0.10",
+    "jose": "^6.2.19",
     "lucide-react": "^0.468.0",
+    "oidc-client-ts": "^3.5.0",
+    "pg": "^8.23.1",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "read-excel-file": "^9.3.20"

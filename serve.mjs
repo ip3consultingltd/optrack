@@ -1,4 +1,4 @@
-import {createServer} from "node:http";
+import {createServer, request} from "node:http";
 import {createReadStream, existsSync, statSync} from "node:fs";
 import {resolve, sep, extname} from "node:path";
 
@@ -10,6 +10,13 @@ if(!existsSync(resolve(base,"index.html"))) throw Error("Run npm run build first
 const server=createServer((req,res)=>{
   try {
     const pathname=decodeURIComponent(new URL(req.url,"http://localhost").pathname);
+    if(pathname==="/api"||pathname.startsWith("/api/")||pathname==="/healthz"){
+      const upstream=request({hostname:"127.0.0.1",port:Number(process.env.API_PORT||5190),path:req.url,method:req.method,headers:{...req.headers,host:`127.0.0.1:${process.env.API_PORT||5190}`}},(response)=>{
+        res.writeHead(response.statusCode||502,response.headers);response.pipe(res);
+      });
+      upstream.on("error",()=>{if(!res.headersSent)res.writeHead(503,{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store"});res.end(JSON.stringify({error:"Shared API is unavailable"}));});
+      req.pipe(upstream);return;
+    }
     const file=resolve(base,"."+pathname+(pathname==="/"?"index.html":""));
     if(!file.startsWith(base+sep)||!Object.hasOwn(types,extname(file))||!existsSync(file)||!statSync(file).isFile()){
       res.writeHead(404).end("Not found");return;

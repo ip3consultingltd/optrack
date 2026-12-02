@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import {
   ArrowDownToLine, ArrowRight, ArrowUpRight, Bookmark, Building2, CalendarClock, Check, ChevronDown,
   CircleCheck, Clock3, Compass, Database, FileSpreadsheet, Globe2, HardDrive, Layers3, ListFilter,
-  Plus, Search, ShieldCheck, Sparkles, Target, Upload, UserRound, X,
+  LogOut, Plus, RefreshCw, Search, ShieldCheck, Sparkles, Target, Upload, UserRound, X,
 } from "lucide-react";
 import snapshot from "./snapshot.json";
 import { researched, playbooks, deadlineEvidence } from "./research.js";
@@ -12,6 +12,7 @@ import {
   parseSources, prettyDate, prettyTime, profiles, rankOf, recommend, safeLink, scanState, text, toCsv, trackOf,
 } from "./model.js";
 import { asBackup, BACKUP_LIMIT, makeWorkspace, parseBackup, parseWorkspace, STORAGE_KEY } from "./workspace.js";
+import { consumeSignInCallback, getUserManager, teamAuthConfigured, teamMode } from "./teamAuth.js";
 import "./styles.css";
 
 const initial = makeWorkspace(
@@ -55,6 +56,9 @@ function Modal({title,onClose,children}) {
 
 function App() {
   const [data,setData]=useState(local);
+  const [teamStatus,setTeamStatus]=useState(teamMode?"loading":"local");
+  const [teamUser,setTeamUser]=useState(null);
+  const [teamError,setTeamError]=useState("");
   const [page,setPage]=useState("queue");
   const [filters,setFilters]=useState(emptyFilters);
   const [sourceFilter,setSourceFilter]=useState({query:"",family:"",priority:"",cadence:"",state:"",track:""});
@@ -70,7 +74,25 @@ function App() {
   const today=dhakaDate(now);
   const input=useRef(null);
   const panel=useRef(null);
-  useEffect(()=>{try {localStorage.setItem(STORAGE_KEY,JSON.stringify(data));setDiskError(false);}catch{setDiskError(true);}},[data]);
+  useEffect(()=>{if(teamMode)return;try {localStorage.setItem(STORAGE_KEY,JSON.stringify(data));setDiskError(false);}catch{setDiskError(true);}},[data]);
+  useEffect(()=>{
+    if(!teamMode)return;
+    let active=true;
+    (async()=>{
+      if(!teamAuthConfigured){setTeamStatus("configuration");return;}
+      try{
+        const manager=getUserManager();
+        const callback=await consumeSignInCallback(manager);
+        const user=callback||await manager.getUser();
+        if(!user||user.expired||!user.access_token){if(active)setTeamStatus("signed-out");return;}
+        const response=await fetch("/api/workspace",{headers:{Authorization:`Bearer ${user.access_token}`},cache:"no-store"});
+        const payload=await response.json();
+        if(!response.ok)throw new Error(payload.error||"Could not load shared workspace.");
+        if(active){setData(parseWorkspace(payload.data));setTeamUser(user);setTeamStatus("ready");}
+      }catch(error){if(active){setTeamError(error.message);setTeamStatus("error");}}
+    })();
+    return ()=>{active=false;};
+  },[]);
   useEffect(()=>{const timer=setInterval(()=>setNow(new Date()),20000); return ()=>clearInterval(timer);},[]);
 
   const cards=useMemo(()=>{
@@ -125,10 +147,53 @@ function App() {
   const setSource=(key,value)=>setSourceFilter((f)=>({...f,[key]:value}));
   const notify=(value)=>setNotice(value);
   const selectLead=(id)=>{setSelected(id); if(window.matchMedia("(max-width: 1040px)").matches) requestAnimationFrame(()=>panel.current?.scrollIntoView({behavior:"smooth",block:"start"}));};
-  function saveTask(id,update) {setData((d)=>({...d,tasks:{...d.tasks,[id]:{...read(d.tasks,id),...update}}}));}
-  function markSource(id) {
+  async function teamRequest(path,method,body) {
+    if(!teamUser?.access_token)throw new Error("Your sign-in session expired. Sign in again to continue.");
+    const response=await fetch(path,{method,headers:{Authorization:`Bearer ${teamUser.access_token}`,...(body?{"Content-Type":"application/json"}:{})},body:body?JSON.stringify(body):undefined,cache:"no-store"});
+    const payload=await response.json();
+    if(!response.ok)throw Object.assign(new Error(payload.error||"The shared workspace request failed."),{status:response.status});
+    return payload;
+  }
+  async function refreshTeamWorkspace() {
+    setBusy(true);
+    try{
+      const workspace=await teamRequest("/api/workspace","GET");
+      setData(parseWorkspace(workspace.data));
+      notify("Shared workspace refreshed.");
+    }catch(error){notify(error.message);}
+    finally{setBusy(false);}
+  }
+  async function saveTask(id,update) {
+    if(teamMode){
+      const current=read(data.tasks,id)||{};
+      const next={...current,...update,saved:update.saved??current.saved??true};
+      try{
+        const savedTask=await teamRequest(`/api/follow-ups?opportunityId=${encodeURIComponent(id)}`,"PUT",{
+          owner:next.owner||"",dueOn:next.dueOn||"",next:next.next||"",decision:next.decision||"",note:next.note||"",status:next.status||"",saved:next.saved,
+          ...(current.version?{expectedVersion:current.version}:{})
+        });
+        setData((d)=>({...d,tasks:{...d.tasks,[id]:{...next,version:savedTask.version}}}));
+        return true;
+      }catch(error){notify(error.message);return false;}
+    }
+    setData((d)=>({...d,tasks:{...d.tasks,[id]:{...read(d.tasks,id),...update}}}));
+    return true;
+  }
+  async function markSource(id) {
+    if(teamMode){
+      try{await teamRequest(`/api/sources/${encodeURIComponent(id)}/review`,"PUT",{reviewedOn:today});}
+      catch(error){notify(error.message);return;}
+    }
     setData((d)=>({...d,reviews:{...d.reviews,[id]:{date:today}}}));
-    notify("Source review recorded locally.");
+    notify(teamMode?"Source review shared with the team.":"Source review recorded locally.");
+  }
+  async function signIn() {
+    try{await getUserManager().signinRedirect();}
+    catch(error){setTeamError(error.message);setTeamStatus("error");}
+  }
+  async function signOut() {
+    try{await getUserManager().removeUser();setTeamUser(null);setTeamStatus("signed-out");setData(initial);}
+    catch(error){notify(error.message);}
   }
   async function importFile(e) {
     const file=e.target.files?.[0]; e.target.value="";
@@ -161,11 +226,19 @@ function App() {
     download(csv,"ip3-"+page+"-"+today+".csv","text/csv;charset=utf-8");
     notify("Exported "+visible.length+" filtered opportunities.");
   }
-  function addLead(e) {
+  async function addLead(e) {
     e.preventDefault();
     const fields=Object.fromEntries(new FormData(e.currentTarget));
     const url=safeLink(fields.url);
     if(!url || !text(fields.title) || !text(fields.issuer)){notify("Enter a title, issuer and valid HTTPS source URL.");return;}
+    if(teamMode){
+      try{
+        const item=await teamRequest("/api/opportunities","POST",{...fields,url});
+        setData((d)=>({...d,opportunities:mergeById(d.opportunities,[item])}));
+        setModal("");navigate("queue");setFilters({...emptyFilters,state:"all",query:item.id});setSelected(item.id);notify("Lead added to the shared workspace.");
+      }catch(error){notify(error.message);}
+      return;
+    }
     const id="LOCAL-"+crypto.randomUUID().slice(0,8).toUpperCase();
     const item={...fields,id,url,channel:channel(url),status:"Identified",fit:"",decision:"",origin:"Local intake",lastChecked:"",type:fields.track,reference:text(fields.reference)};
     setData((d)=>({...d,opportunities:mergeById(d.opportunities,[item])}));
@@ -195,24 +268,36 @@ function App() {
     }catch{setBackupError("Not enough browser storage. Current workspace was not replaced.");}
   }
 
+  if(teamMode&&teamStatus!=="ready") return <div className="auth-screen"><section className="auth-panel">
+    <img src="/ip3.svg" alt="" width="48" height="48"/><span className="eyebrow">IP3 CONSULTING</span><h1>Opportunity Intelligence</h1>
+    <p>{teamStatus==="loading"?"Connecting to the shared workspace…":teamStatus==="configuration"?"Team sign-in is not configured yet.":teamStatus==="error"?teamError:"Sign in with your organization account to access the team tracker."}</p>
+    {teamStatus==="signed-out"&&<button className="button primary" onClick={signIn}><ShieldCheck size={16}/> Sign in</button>}
+    {teamStatus==="error"&&<button className="button" onClick={()=>window.location.reload()}>Retry</button>}
+    {teamStatus==="configuration"&&<small>Set the OIDC authority and client ID before enabling team mode.</small>}
+  </section></div>;
+
   return <div className="shell">
     <aside className="sidebar">
       <a className="brand" href="https://ip3-bd.org/" target="_blank" rel="noreferrer"><img src="/ip3.svg" alt="" width="38" height="38"/><span>IP3 Consulting<small>OPPORTUNITY INTELLIGENCE</small></span></a>
       <div className="nav-label">WORKSPACE</div>
       <nav aria-label="Workspace">{nav.map(([id,name,Icon])=><button key={id} onClick={()=>navigate(id)} aria-current={page===id?"page":undefined} className={page===id?"selected":""}><Icon size={18}/><span>{name}</span>{page===id&&<span className="nav-marker"/>}</button>)}</nav>
-      <div className="sidebar-foot"><HardDrive size={17}/><div><strong>Local workspace</strong><small>Stored in this browser</small></div></div>
+      <div className="sidebar-foot">{teamMode?<ShieldCheck size={17}/>:<HardDrive size={17}/>}<div><strong>{teamMode?"Shared workspace":"Local workspace"}</strong><small>{teamMode?(teamUser?.profile?.email||"Signed in"):"Stored in this browser"}</small></div></div>
     </aside>
     <div className="main">
       <header className="top"><div className="top-label"><Layers3 size={17}/> <span>Bangladesh intelligence</span></div><div className="top-actions">
-        <span className="local-label"><i/> Local only</span>
-        <button className="icon-button" onClick={()=>setModal("backup")} aria-label="Workspace backup" title="Workspace backup"><Database size={17}/></button>
-        <button className="button" disabled={busy} onClick={()=>input.current.click()}><Upload size={16}/><span>{busy?"Importing…":"Import Excel"}</span></button>
-        <input className="sr" ref={input} type="file" accept=".xlsx" aria-label="Import Excel workbook" onChange={importFile}/>
+        <span className="local-label"><i/>{teamMode?"Team workspace":"Local only"}</span>
+        {teamMode&&<button className="icon-button" disabled={busy} onClick={refreshTeamWorkspace} aria-label="Refresh shared workspace" title="Refresh shared workspace"><RefreshCw size={16}/></button>}
+        {!teamMode&&<>
+          <button className="icon-button" onClick={()=>setModal("backup")} aria-label="Workspace backup" title="Workspace backup"><Database size={17}/></button>
+          <button className="button" disabled={busy} onClick={()=>input.current.click()}><Upload size={16}/><span>{busy?"Importing…":"Import Excel"}</span></button>
+          <input className="sr" ref={input} type="file" accept=".xlsx" aria-label="Import Excel workbook" onChange={importFile}/>
+        </>}
         <button className="button primary" onClick={()=>setModal("new")}><Plus size={17}/><span>Add lead</span></button>
+        {teamMode&&<button className="icon-button" onClick={signOut} aria-label="Sign out" title="Sign out"><LogOut size={17}/></button>}
       </div></header>
       <main>
         <div className="intro"><div><div className="eyebrow">OPPORTUNITY INTELLIGENCE</div><h1>{title}</h1><p>{subtitles[page]}</p></div><div className="asof"><CalendarClock size={17}/><span>{prettyDate(today)}<small>Asia/Dhaka</small></span></div></div>
-        {diskError&&<div role="alert" className="banner">Browser storage is unavailable or full. New changes may be lost on reload.</div>}
+        {diskError&&!teamMode&&<div role="alert" className="banner">Browser storage is unavailable or full. New changes may be lost on reload.</div>}
         {notice&&<div role="status" className="banner">{notice}<button className="icon-button" aria-label="Dismiss notification" onClick={()=>setNotice("")}><X size={15}/></button></div>}
         {page==="queue"&&<div className="metrics">{stats.map(([label,n,note,Icon,tone,action])=><button key={label} className="metric" onClick={action}>
           <span className={"metric-icon "+tone}><Icon size={19}/></span><span className="metric-label">{label}</span><ArrowRight className="metric-arrow" size={16}/>
@@ -242,11 +327,11 @@ function App() {
               {!visible.length&&<div className="empty"><Search size={23}/><strong>{page==="saved"?"No matching follow-ups":"No matching opportunities"}</strong><button className="button slim" onClick={()=>page==="saved"?navigate("queue"):setFilters(emptyFilters)}>{page==="saved"?"Open pursuit queue":"Reset filters"}</button></div>}
             </section>
             <div ref={panel} className="detail-anchor">
-              {lead?<LeadDetail lead={lead} onSave={()=>{saveTask(lead.id,{saved:!lead.task?.saved});notify(lead.task?.saved?"Removed from follow-ups.":"Added to My follow-ups.");}}
+              {lead?<LeadDetail lead={lead} onSave={async()=>{const ok=await saveTask(lead.id,{saved:!lead.task?.saved});if(ok)notify(lead.task?.saved?"Removed from follow-ups.":teamMode?"Added to shared follow-ups.":"Added to My follow-ups.");}}
                 onEdit={()=>setModal("task")}/>:<div className="detail empty"><Target size={24}/><strong>No opportunity selected</strong></div>}
             </div>
           </div>
-          <footer className="page-foot"><FileSpreadsheet size={16}/> Excel snapshot + local changes <span>·</span> No live sync <span>·</span> Deadline states use Dhaka time</footer>
+          <footer className="page-foot"><FileSpreadsheet size={16}/> {teamMode?"Shared database workspace":"Excel snapshot + local changes"} <span>·</span> {teamMode?"Team follow-ups; refresh to check updates":"No live sync"} <span>·</span> Deadline states use Dhaka time</footer>
         </>}
         {page==="sources"&&<>
           <section className="playbooks" aria-label="Search playbooks">{playbooks.map((p)=><div key={p.title} className="playbook">
@@ -281,7 +366,7 @@ function App() {
         </section>}
       </main>
     </div>
-    {modal==="backup"&&<Modal title="Workspace backup" onClose={closeBackup}>
+    {!teamMode&&modal==="backup"&&<Modal title="Workspace backup" onClose={closeBackup}>
       <div className="backup-grid">
         <p className="subtle">{data.opportunities.length} opportunities · {data.sources.length} sources · {Object.keys(data.tasks).length} follow-ups · {Object.keys(data.reviews).length} scans</p>
         <button className="button" onClick={exportBackup}><ArrowDownToLine size={16}/> Export workspace JSON</button>
@@ -303,7 +388,7 @@ function App() {
         <label className="wide">Next action<textarea name="action" rows="2" maxLength={600}/></label>
       </div><div className="modal-actions"><button className="button" type="button" onClick={()=>setModal("")}>Cancel</button><button className="button primary" type="submit"><Check size={16}/> Add lead</button></div>
     </form></Modal>}
-    {modal==="task"&&lead&&<Modal title="Edit follow-up" onClose={()=>setModal("")}><form onSubmit={(e)=>{e.preventDefault();saveTask(lead.id,{...Object.fromEntries(new FormData(e.currentTarget)),saved:true});setModal("");notify("Follow-up saved locally.");}}>
+    {modal==="task"&&lead&&<Modal title="Edit follow-up" onClose={()=>setModal("")}><form onSubmit={async(e)=>{e.preventDefault();const ok=await saveTask(lead.id,{...Object.fromEntries(new FormData(e.currentTarget)),saved:true});if(ok){setModal("");notify(teamMode?"Follow-up saved to the shared workspace.":"Follow-up saved locally.");}}}>
       <div className="form-grid"><label>Owner<input name="owner" defaultValue={lead.task?.owner??lead.owner} maxLength={100}/></label>
         <label>Local decision<select name="decision" defaultValue={lead.task?.decision||"Pending review"}>{["Pending review","Go","No-Go","Need partner","Need expert","Submitted"].map((d)=><option key={d}>{d}</option>)}</select></label>
         <label>Follow-up due<input type="date" name="dueOn" defaultValue={lead.task?.dueOn}/></label>

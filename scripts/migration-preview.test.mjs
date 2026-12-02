@@ -21,3 +21,17 @@ test("migration preview reconciles baseline and remains replay-safe", async () =
     await rm(report, { force: true });
   }
 });
+
+test("apply mode refuses to write unless staging is explicitly selected", async () => {
+  const run = spawnSync(process.execPath, ["scripts/migration-preview.mjs", "--apply", "--report", report], {
+    cwd: root,
+    encoding: "utf8",
+    env: { ...process.env, IP3_DB_TARGET: "", DATABASE_URL: "" },
+  });
+  try {
+    assert.notEqual(run.status, 0);
+    assert.match(run.stderr, /IP3_DB_TARGET=staging/);
+  } finally {
+    await rm(report, { force: true });
+  }
+});

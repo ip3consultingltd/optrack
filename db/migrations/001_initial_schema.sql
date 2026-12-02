@@ -1,5 +1,3 @@
-BEGIN;
-
 CREATE TABLE IF NOT EXISTS migration_batches (
   id uuid PRIMARY KEY,
   source_name text NOT NULL,
@@ -44,6 +42,28 @@ CREATE TABLE IF NOT EXISTS opportunity_aliases (
   CHECK (legacy_id <> canonical_legacy_id)
 );
 
+CREATE TABLE IF NOT EXISTS app_users (
+  subject text PRIMARY KEY,
+  email text NOT NULL UNIQUE,
+  display_name text NOT NULL,
+  role text NOT NULL CHECK (role IN ('viewer','coordinator','reviewer','admin')),
+  active boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS opportunity_revisions (
+  id bigserial PRIMARY KEY,
+  opportunity_legacy_id text NOT NULL REFERENCES opportunities(legacy_id),
+  actor text NOT NULL,
+  row_version integer NOT NULL,
+  before_value jsonb NOT NULL,
+  after_value jsonb NOT NULL,
+  reason text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (opportunity_legacy_id, row_version)
+);
+
 CREATE TABLE IF NOT EXISTS sources (
   id text PRIMARY KEY,
   import_batch_id uuid REFERENCES migration_batches(id),
@@ -58,12 +78,30 @@ CREATE TABLE IF NOT EXISTS sources (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS source_endpoints (
+  id bigserial PRIMARY KEY,
+  source_id text NOT NULL REFERENCES sources(id),
+  canonical_url text NOT NULL,
+  role text NOT NULL DEFAULT 'listing',
+  cadence text,
+  access_type text NOT NULL DEFAULT 'manual',
+  owner text,
+  approval_status text NOT NULL DEFAULT 'unapproved',
+  approved_by text REFERENCES app_users(subject),
+  approved_at timestamptz,
+  enabled boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (source_id, canonical_url),
+  CHECK (NOT enabled OR (approval_status = 'approved' AND approved_by IS NOT NULL AND approved_at IS NOT NULL))
+);
+
 CREATE TABLE IF NOT EXISTS follow_ups (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   opportunity_legacy_id text NOT NULL REFERENCES opportunities(legacy_id),
   imported_key text NOT NULL,
   raw_import jsonb NOT NULL,
   owner text,
+  due_on date,
   due_at timestamptz,
   notes text,
   status text,
@@ -79,6 +117,27 @@ CREATE TABLE IF NOT EXISTS review_records (
   review_state text,
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (opportunity_legacy_id, imported_key)
+);
+
+CREATE TABLE IF NOT EXISTS source_reviews (
+  source_id text PRIMARY KEY REFERENCES sources(id),
+  reviewed_on date NOT NULL,
+  raw_import jsonb NOT NULL,
+  imported_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS review_queue (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  opportunity_legacy_id text NOT NULL REFERENCES opportunities(legacy_id),
+  review_type text NOT NULL,
+  proposed_value jsonb NOT NULL,
+  evidence_id uuid,
+  state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','accepted','rejected','held')),
+  created_by text NOT NULL,
+  reviewed_by text,
+  review_reason text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  reviewed_at timestamptz
 );
 
 CREATE TABLE IF NOT EXISTS notice_observations (
@@ -153,5 +212,3 @@ CREATE INDEX IF NOT EXISTS opportunities_issuer_idx ON opportunities(issuer);
 CREATE INDEX IF NOT EXISTS deadlines_review_idx ON deadline_versions(review_state, created_at DESC);
 CREATE INDEX IF NOT EXISTS scans_source_started_idx ON scan_runs(source_id, started_at DESC);
 CREATE INDEX IF NOT EXISTS audit_entity_idx ON audit_events(entity_type, entity_key, created_at DESC);
-
-COMMIT;

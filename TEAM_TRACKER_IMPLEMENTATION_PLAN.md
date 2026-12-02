@@ -4,6 +4,12 @@
 **Starting point:** The React prototype in `I:\OPPORTUNITY TRACKER`  
 **Goal:** One shared tracker, daily checks of approved official sources, and evidence-backed deadlines without losing or rewriting existing records.
 
+## Implementation Status — 2 December 2026
+
+- **Complete in local staging:** Versioned PostgreSQL migrations; dry-run and transactional SHA-256-idempotent importer; exact 44-opportunity/75-source reconciliation; duplicate alias preservation; OIDC-verifying API with role checks; audited team lead intake; version-checked follow-ups; shared manual source-review marks; opt-in dashboard team mode.
+- **Verified:** Database row hashes match the immutable workspace export; repeated import is a no-op; integration test covers auth, roles, API writes, stale-version conflict and audit events. The team-mode browser requires IP3's actual OIDC registration/settings and remains off by default.
+- **Not yet complete:** Deadline review/approval UI and API, source adapters/scheduler/shadow pilot, production identity/database hosting, restore/rollback exercise, and staff cutover. Do not advertise the current staging setup as the finished production team tracker.
+
 ## Recommended Setup
 
 Keep the React dashboard. Add a small TypeScript/Node API, a private PostgreSQL database, and a separate scheduled worker. Use IP3's existing organizational sign-in with invited accounts. Prefer managed PostgreSQL if it meets IP3's hosting, access and backup requirements; the design does not require a specific vendor. Use server-side credentials only. Keep staging and production separate.

@@ -12,7 +12,7 @@ const isObject = (value) => value && typeof value === "object" && !Array.isArray
 const validDate = (value) => value == null || value === "" || (typeof value === "string" && isoDate(value) === value);
 const validTime = (value) => value == null || value === "" || (typeof value === "string" && clockTime(value) === value);
 const textFields = (value, booleanField) => isObject(value) && Object.entries(value).every(([k,v])=>
-  k === booleanField ? typeof v==="boolean" : typeof v==="string"
+  k === booleanField || k === "saved" ? typeof v==="boolean" : k === "version" ? Number.isInteger(v) && v > 0 : typeof v==="string"
 );
 const recordList = (value, label) => Array.isArray(value) && value.every((r)=>
   isObject(r) && typeof r.id === "string" && r.id && typeof r[label] === "string" && r[label]

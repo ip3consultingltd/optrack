@@ -1,6 +1,6 @@
 {
   "reportVersion": 1,
-  "generatedAt": "2026-12-02T09:37:11.055Z",
+  "generatedAt": "2026-12-02T11:08:50.666Z",
   "mode": "dry-run",
   "input": "data\\workspace.current.json",
   "baseline": "data\\workspace.seed.json",
